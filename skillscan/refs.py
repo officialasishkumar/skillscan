@@ -1,6 +1,6 @@
 """Find references from a SKILL.md body to files bundled with the skill.
 
-The detector is deliberately conservative, in the spirit of agentslint: it
+The detector is deliberately conservative, like a linter that must not cry wolf: it
 only extracts a reference when the text clearly points at a file inside the
 skill folder, and it accepts a reference whenever any reasonable reading of
 it matches a file that is there.

@@ -2,7 +2,7 @@
 
 Output: data/derived/reps_meta.parquet, one row per distinct content.
 Token counts use the o200k_base tokenizer, an estimate of the model's own
-count (the same choice as the whittle measurements).
+count.
 """
 
 from __future__ import annotations

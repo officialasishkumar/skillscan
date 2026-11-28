@@ -1,0 +1,15 @@
+Data licence
+
+The derived data produced by this project -- everything under results/
+(numbers, tables, figures, hand-labelled validation samples) and the tables
+written to data/release/ -- is licensed under the Creative Commons
+Attribution 4.0 International licence (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Exceptions: the validation samples quote single lines of SKILL.md files and
+list file names from skill folders so that each label can be checked. Those
+excerpts come from public GitHub repositories via the GitSkills dataset and
+remain under the licence of their origin repository.
+
+The software (skillscan/, pipeline/, tests/, scripts/) is under the MIT
+licence in LICENSE.

@@ -5,7 +5,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 DEST=data/raw/gitskills
-BASE=https://huggingface.co/datasets/mvaccargiu/gitskills/resolve/main
+REV=ebab17454a7c236f8f26b183567f1a126f42e3f8  # dataset revision used in the paper
+BASE=https://huggingface.co/datasets/mvaccargiu/gitskills/resolve/$REV
 mkdir -p "$DEST/data/artifacts" "$DEST/data/artifact_siblings" "$DEST/data/repos" "$DEST/data/mining_runs"
 list="data/repos/part-00000.parquet data/mining_runs/part-00000.parquet"
 for i in $(seq -f "%05g" 0 30); do list="$list data/artifacts/part-$i.parquet"; done
