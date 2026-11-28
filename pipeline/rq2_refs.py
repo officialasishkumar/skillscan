@@ -49,16 +49,36 @@ def main() -> None:
                  bool_or(lower(sib.entry_name) = t.lt) AS ci,
                  bool_or(ends_with(lower(sib.entry_name), '/' || t.lt)
                          OR (position('/' IN t.t) = 0
-                             AND lower(regexp_extract(sib.entry_name, '[^/]+$')) = t.lt)) AS tail
+                             AND lower(regexp_extract(sib.entry_name, '[^/]+$')) = t.lt)) AS tail,
+                 bool_or(sib.entry_type = 'dir' AND position('/' IN t.t) > 0
+                         AND sib.entry_name = split_part(t.t, '/', 1)) AS dir_present
           FROM t LEFT JOIN sib ON sib.repo = t.repo AND sib.path = t.path
           GROUP BY ALL
+        ),
+        c AS (
+          SELECT t.* EXCLUDE (t, lt),
+            CASE WHEN t.t = 'SKILL.md' OR coalesce(m.exact, false) THEN 'exact'
+                 WHEN m.ci THEN 'case'
+                 WHEN m.tail THEN 'tail'
+                 ELSE 'missing' END AS status,
+            coalesce(m.dir_present, false) AS dir_present,
+            regexp_matches(t.path, '(^|/)\.[^/]+/skills/') AS project_local
+          FROM t JOIN m USING (file_sha, target)
         )
-        SELECT t.* EXCLUDE (t, lt),
-          CASE WHEN t.t = 'SKILL.md' OR coalesce(m.exact, false) THEN 'exact'
-               WHEN m.ci THEN 'case'
-               WHEN m.tail THEN 'tail'
-               ELSE 'missing' END AS status
-        FROM t JOIN m USING (file_sha, target)
+        SELECT *,
+          -- Rules fixed on the development sample (results/validation/rq2_sample_dev_labelled.tsv):
+          -- a project skill (under .claude/skills/, .agents/skills/, ...) may legitimately
+          -- point at files of the project it lives in, so a conventional path there is
+          -- counted only when the skill folder has that directory; paths in code blocks
+          -- count only when a command on the line runs or opens them.
+          CASE
+            WHEN kind = 'skilldir' THEN true
+            WHEN project_hint THEN false
+            WHEN kind = 'link' THEN NOT project_local OR position('/' IN target) = 0
+                 OR split_part(target, '/', 1) IN ('scripts', 'references', 'reference', 'assets', 'templates', 'examples')
+            ELSE (NOT in_code OR invoked) AND (NOT project_local OR dir_present)
+          END AS counted
+        FROM c
     """)
     con.execute(f"COPY resolved TO '{data.DERIVED / 'refs_resolved.parquet'}' (FORMAT parquet, COMPRESSION zstd)")
 
@@ -76,7 +96,7 @@ def main() -> None:
                count(r.target) FILTER (WHERE r.status = 'missing') AS n_missing,
                count(r.target) FILTER (WHERE r.status = 'case') AS n_case,
                o.copies, o.repos, o.owners
-        FROM scope s LEFT JOIN resolved r USING (file_sha) JOIN occ o USING (file_sha)
+        FROM scope s LEFT JOIN (SELECT * FROM resolved WHERE counted) r USING (file_sha) JOIN occ o USING (file_sha)
         GROUP BY ALL
     """)
     res = {}
@@ -84,9 +104,14 @@ def main() -> None:
     res["skills_in_scope"] = q("SELECT count(*) FROM scope")[0][0]
     res["skills_with_refs"] = q("SELECT count(*) FROM per_skill WHERE n_refs > 0")[0][0]
     res["skills_with_missing"] = q("SELECT count(*) FROM per_skill WHERE n_missing > 0")[0][0]
-    res["refs_total"] = q("SELECT count(*) FROM resolved")[0][0]
-    res["refs_missing"] = q("SELECT count(*) FROM resolved WHERE status = 'missing'")[0][0]
-    res["refs_case_only"] = q("SELECT count(*) FROM resolved WHERE status = 'case'")[0][0]
+    res["candidate_refs"] = q("SELECT count(*) FROM resolved")[0][0]
+    res["candidate_refs_missing"] = q("SELECT count(*) FROM resolved WHERE status = 'missing'")[0][0]
+    res["candidate_skills_with_missing"] = q("SELECT count(DISTINCT file_sha) FROM resolved WHERE status = 'missing'")[0][0]
+    res["refs_total"] = q("SELECT count(*) FROM resolved WHERE counted")[0][0]
+    res["refs_missing"] = q("SELECT count(*) FROM resolved WHERE counted AND status = 'missing'")[0][0]
+    res["refs_case_only"] = q("SELECT count(*) FROM resolved WHERE counted AND status = 'case'")[0][0]
+    res["project_local_skills"] = q("SELECT count(*) FROM scope WHERE regexp_matches(path, '(^|/)\\.[^/]+/skills/')")[0][0]
+    res["missing_refs_by_kind"] = dict(q("SELECT kind, count(*) FROM resolved WHERE counted AND status = 'missing' GROUP BY 1"))
     res["skills_with_case_only"] = q("SELECT count(*) FROM per_skill WHERE n_case > 0 AND n_missing = 0")[0][0]
     res["skills_with_refs_empty_folder"] = q("SELECT count(*) FROM per_skill WHERE n_refs > 0 AND sibling_count = 0")[0][0]
     res["skills_with_missing_empty_folder"] = q("SELECT count(*) FROM per_skill WHERE n_missing > 0 AND sibling_count = 0")[0][0]
@@ -97,8 +122,8 @@ def main() -> None:
         JOIN per_skill p USING (file_sha) WHERE p.n_missing > 0""")[0][0]
 
     con.execute(f"""COPY (
-        SELECT kind, status, count(*) AS refs, count(DISTINCT file_sha) AS skills
-        FROM resolved GROUP BY ALL ORDER BY kind, status
+        SELECT kind, counted, status, count(*) AS refs, count(DISTINCT file_sha) AS skills
+        FROM resolved GROUP BY ALL ORDER BY kind, counted, status
     ) TO '{data.TABLES / 'rq2_by_kind_status.csv'}' (HEADER)""")
     con.execute(f"""COPY (
         SELECT location_class, count(*) AS skills,
@@ -111,11 +136,11 @@ def main() -> None:
         SELECT CASE WHEN position('/' IN target) > 0 THEN split_part(target, '/', 1) || '/' ELSE '(same folder)' END AS first_dir,
                count(*) AS refs, count(*) FILTER (WHERE status = 'missing') AS missing,
                round(100.0 * count(*) FILTER (WHERE status = 'missing') / count(*), 1) AS pct_missing
-        FROM resolved GROUP BY 1 ORDER BY refs DESC LIMIT 15
+        FROM resolved WHERE counted GROUP BY 1 ORDER BY refs DESC LIMIT 15
     ) TO '{data.TABLES / 'rq2_by_first_dir.csv'}' (HEADER)""")
     con.execute(f"""COPY (
         SELECT target, count(DISTINCT file_sha) AS skills
-        FROM resolved WHERE status = 'missing' GROUP BY 1 ORDER BY 2 DESC LIMIT 25
+        FROM resolved WHERE counted AND status = 'missing' GROUP BY 1 ORDER BY 2 DESC LIMIT 25
     ) TO '{data.TABLES / 'rq2_top_missing_targets.csv'}' (HEADER)""")
     # Missing references by how much of the folder is there.
     con.execute(f"""COPY (
@@ -132,10 +157,12 @@ def main() -> None:
         CREATE TEMP TABLE one_per_skill AS
         SELECT * FROM (
           SELECT *, row_number() OVER (PARTITION BY file_sha ORDER BY md5(target)) AS k
-          FROM resolved WHERE status = 'missing') WHERE k = 1
+          FROM resolved WHERE status = 'missing' AND counted) WHERE k = 1
     """)
     # Deterministic draws: order by an MD5 of the content hash and a salt.
-    for name, n in (("dev", 60), ("test", 150)):
+    dev = data.VALIDATION / "rq2_sample_dev.tsv"
+    con.execute(f"CREATE TEMP TABLE sample_dev AS SELECT * FROM read_csv('{dev}', delim='\\t', header=true, all_varchar=true)")
+    for name, n in (("test", 150),):
         con.execute(f"""
             CREATE TEMP TABLE sample_{name} AS
             SELECT o.repo, o.path, o.line, o.kind, o.target, o.context, o.file_sha,

@@ -71,3 +71,16 @@ class RulesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WilsonTest(unittest.TestCase):
+    def test_interval(self):
+        import importlib.util
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location(
+            "precision", Path(__file__).resolve().parent.parent / "pipeline" / "precision.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        lo, hi = mod.wilson(83, 100)
+        self.assertTrue(0.74 < lo < 0.76 and 0.89 < hi < 0.90)
+        self.assertEqual(mod.wilson(0, 0), (0.0, 0.0))

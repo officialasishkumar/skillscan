@@ -90,3 +90,23 @@ class ResolveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefinementTest(unittest.TestCase):
+    def test_multi_dot_names_kept_whole(self):
+        self.assertEqual(targets("[r](references/latest-2.10.1.golangci.yml)"),
+                         [("link", "references/latest-2.10.1.golangci.yml")])
+        self.assertEqual(targets("See `assets/jaeger-config.yaml.template`."),
+                         [("conventional", "assets/jaeger-config.yaml.template")])
+        self.assertEqual(targets("Use references/profile.template.md."),
+                         [("conventional", "references/profile.template.md")])
+
+    def test_flags(self):
+        r = extract("```bash\npython3 scripts/run.py --x\n```\n")[0]
+        self.assertTrue(r.in_code and r.invoked)
+        r = extract("```js\n// scripts/estimate-costs.ts\n```\n")[0]
+        self.assertTrue(r.in_code and not r.invoked)
+        r = extract("Run `./scripts/setup.sh` first")[0]
+        self.assertTrue(r.invoked and not r.in_code)
+        r = extract("The project root has scripts/build.mjs")[0]
+        self.assertTrue(r.project_hint)

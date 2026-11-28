@@ -53,9 +53,7 @@ _CONVENTIONAL_RE = re.compile(
     + "|".join(CONVENTIONAL_DIRS)
     + r")/"
     + _PATH_CHARS
-    + r"*?"
-    + _EXT
-    + r")(?![A-Za-z0-9_@+\-/])"
+    + r"+)"
 )
 # [text](target) or ![alt](target "title"); target may be wrapped in <...>
 _LINK_RE = re.compile(r"!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+[\"'(][^)]*)?\)")
@@ -75,12 +73,29 @@ _WRITE_RE = re.compile(
 )
 
 
+# The path is run or opened by a command on the same line.
+_INVOKERS = (r"python3?|py|bash|sh|zsh|node|bun|deno|ruby|perl|pwsh|powershell|source|tsx|ts-node|"
+             r"uv run|npx tsx|Rscript|php|go run|cat|less|head|open|chmod \+x|\.")
+# The line says the path belongs to the project, not to the skill.
+_PROJECT_RE = re.compile(
+    r"\b(project root|repo root|repository root|root of the (?:repo|project|repository)|"
+    r"your (?:project|repo|repository|codebase)|the project's|in the repo)\b", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Ref:
     line: int  # 1-based line in the body
     kind: str  # link | skilldir | conventional
     raw: str  # the text as written
     target: str  # normalised path relative to the skill folder
+    in_code: bool = False  # inside a fenced code block
+    invoked: bool = False  # a command on the line runs or opens the path
+    project_hint: bool = False  # the line says the path is in the project
+
+
+def _invoked(line: str, path: str) -> bool:
+    return bool(re.search(r"(?:^|[\s;&|`($])(?:" + _INVOKERS + r")\s+(?:-\S+\s+)*(?:\./)?"
+                          + re.escape(path), line)) or bool(re.search(r"(?:^|[\s;&|`(])\./" + re.escape(path), line))
 
 
 def _clean_target(t: str) -> str | None:
@@ -117,7 +132,7 @@ def extract(body: str) -> list[Ref]:
     in_fence = False
     fence = ""
 
-    def add(line_no: int, kind: str, raw: str, target: str | None) -> None:
+    def add(line_no: int, kind: str, raw: str, target: str | None, line: str = "", code: bool = False) -> None:
         if target is None:
             return
         norm = _normalise(target)
@@ -127,7 +142,8 @@ def extract(body: str) -> list[Ref]:
         if key in seen:
             return
         seen.add(key)
-        refs.append(Ref(line_no, kind, raw, norm))
+        refs.append(Ref(line_no, kind, raw, norm, code, _invoked(line, target) if line else False,
+                        bool(_PROJECT_RE.search(line)) if line else False))
 
     for idx, line in enumerate(body.split("\n"), start=1):
         m = _FENCE_RE.match(line)
@@ -138,6 +154,8 @@ def extract(body: str) -> list[Ref]:
             elif marker.startswith(fence):
                 in_fence = False
             continue
+        if "/" not in line and "](" not in line:
+            continue  # every reference needs a slash or a Markdown link
         if _TREE_RE.search(line):
             continue  # directory-tree drawings describe layouts, often hypothetical
         writes = bool(_WRITE_RE.search(line))
@@ -151,7 +169,7 @@ def extract(body: str) -> list[Ref]:
                     continue
                 if not (_has_ext(t) or t.endswith("/")):
                     continue
-                add(idx, "link", lm.group(0), t)
+                add(idx, "link", lm.group(0), t, line, False)
 
         if writes:
             continue
@@ -159,16 +177,16 @@ def extract(body: str) -> list[Ref]:
             t = sm.group(1).rstrip(".,;:)")
             if _PLACEHOLDER_RE.search(t) or not (_has_ext(t) or t.endswith("/")):
                 continue
-            add(idx, "skilldir", sm.group(0), t)
+            add(idx, "skilldir", sm.group(0), t, line, in_fence)
         for cm in _CONVENTIONAL_RE.finditer(line):
             start = cm.start()
             # Skip if this path is the tail of a skill-dir variable match.
             if start > 0 and line[start - 1] == "/":
                 continue
-            t = cm.group(1)
-            if _PLACEHOLDER_RE.search(t):
+            t = cm.group(1).rstrip(".,;:)")
+            if _PLACEHOLDER_RE.search(t) or not _has_ext(t):
                 continue
-            add(idx, "conventional", cm.group(0), t)
+            add(idx, "conventional", cm.group(0), t, line, in_fence)
     return refs
 
 

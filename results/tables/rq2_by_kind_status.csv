@@ -1,0 +1,13 @@
+kind,status,refs,skills
+conventional,case,124,51
+conventional,exact,543552,167454
+conventional,missing,187579,81838
+conventional,tail,736,351
+link,case,112,57
+link,exact,537416,117349
+link,missing,70893,15933
+link,tail,1111,310
+skilldir,case,4,2
+skilldir,exact,24745,11200
+skilldir,missing,6662,2918
+skilldir,tail,449,73

@@ -53,7 +53,7 @@ def rq1_repos(rows, budgets: dict, stem: Path) -> None:
     ax.scatter(n, t, s=2, alpha=0.25, color=BLUE, linewidths=0)
     for label, b in budgets.items():
         ax.axhline(b, color=GREY, lw=0.6, ls="--")
-        ax.text(1.05, b * 1.12, f"1% of a {label} window", color=GREY, fontsize=6)
+        ax.text(1.05, b * 1.15, f"1% of a {label} window", color="#333333", fontsize=6, bbox=dict(fc="white", ec="none", alpha=0.85, pad=0.6))
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("project skills in .claude/skills/ (per repository)")

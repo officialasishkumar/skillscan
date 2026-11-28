@@ -1,0 +1,14 @@
+{
+  "skills_in_scope": 1581074,
+  "skills_with_refs": 355983,
+  "skills_with_missing": 98532,
+  "refs_total": 1373383,
+  "refs_missing": 265134,
+  "refs_case_only": 240,
+  "skills_with_case_only": 81,
+  "skills_with_refs_empty_folder": 58350,
+  "skills_with_missing_empty_folder": 58126,
+  "copies_of_skills_with_missing": 227260,
+  "copies_of_skills_with_refs": 804980,
+  "repos_with_missing_copy": 44988
+}
