@@ -1,0 +1,69 @@
+{
+  "distinct": 1877981,
+  "distinct_with_content": 1877981,
+  "no_frontmatter": 166799,
+  "frontmatter_unparseable": 44989,
+  "agree_with_dataset_validity": 0.9954919671711269,
+  "with_description": 1654846,
+  "meta_tokens": {
+    "p50": 50.0,
+    "p90": 118.0,
+    "p99": 233.0,
+    "max": 9365.0,
+    "mean": 62.4
+  },
+  "desc_chars": {
+    "p50": 207.0,
+    "p90": 499.0,
+    "p99": 957.0,
+    "max": 19921.0,
+    "mean": 256.7
+  },
+  "body_tokens": {
+    "p50": 1256.0,
+    "p90": 3831.0,
+    "p99": 10461.0,
+    "max": 93980.0,
+    "mean": 1818.9
+  },
+  "file_lines": {
+    "p50": 128.0,
+    "p90": 407.0,
+    "p99": 990.0,
+    "max": 13478.0,
+    "mean": 189.4
+  },
+  "desc_over_1024": 8909,
+  "desc_over_1536": 1801,
+  "meta_over_100_tokens": 244422,
+  "meta_over_200_tokens": 32849,
+  "body_over_5000_tokens": 91625,
+  "file_over_500_lines": 100962,
+  "body_over_5000_or_500_lines": 131819,
+  "ratio_body_to_meta_p50": 21.653061224489797,
+  "any_hard_violation": 346491,
+  "any_hard_violation_strict_filename": 319490,
+  "strict_filename_distinct": 1817673,
+  "proj_repos": 58412,
+  "proj_skills": 291621,
+  "proj_n_skills": {
+    "p50": 2.0,
+    "p90": 10.0,
+    "p99": 42.0,
+    "max": 1373
+  },
+  "proj_meta_tokens": {
+    "p50": 128,
+    "p90": 655,
+    "p99": 3026,
+    "max": 81295
+  },
+  "proj_repos_over_200k_budget": 1185,
+  "proj_skills_in_repos_over_200k_budget": 70311,
+  "proj_repos_over_1M_budget": 61,
+  "proj_skills_in_repos_over_1M_budget": 23471,
+  "proj_repos_ge_20_skills": 2213,
+  "proj_repos_ge_50_skills": 425,
+  "proj_descriptions_dropped_best_case_200k": 34300,
+  "proj_descriptions_dropped_best_case_1M": 10682
+}

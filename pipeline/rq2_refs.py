@@ -1,0 +1,157 @@
+"""RQ2: SKILL.md instructions that point at bundled files missing from the skill folder.
+
+Needs data/derived/refs.parquet (pipeline/extract_refs.py).
+Writes data/derived/refs_resolved.parquet, results/tables/rq2_*.csv,
+results/rq2.json and the validation samples in results/validation/.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from skillscan import data  # noqa: E402
+
+
+
+def main() -> None:
+    con = data.connect()
+    refs = data.DERIVED / "refs.parquet"
+    # Scope: exact file name SKILL.md, inside a folder (not the repository
+    # root), folder listing fetched and complete.
+    con.execute("""
+        CREATE TEMP TABLE scope AS
+        SELECT repo_full_name AS repo, path, file_sha, location_class, sibling_count,
+               first_commit_at, last_commit_at, commit_count, history_fetched
+        FROM artifacts
+        WHERE dedup_primary = 1 AND filename = 'SKILL.md' AND path LIKE '%/%'
+          AND composition_fetched = 1 AND composition_truncated = 0 AND content IS NOT NULL
+    """)
+    con.execute(f"""
+        CREATE TEMP TABLE r AS
+        SELECT x.* FROM read_parquet('{refs}') x JOIN scope s USING (file_sha)
+    """)
+    con.execute("""
+        CREATE TEMP TABLE sib AS
+        SELECT s.repo_full_name AS repo, s.artifact_path AS path, s.entry_name, s.entry_type
+        FROM siblings s
+        JOIN (SELECT DISTINCT repo, path FROM r) k
+          ON s.repo_full_name = k.repo AND s.artifact_path = k.path
+    """)
+    con.execute("""
+        CREATE TEMP TABLE resolved AS
+        WITH t AS (SELECT *, rtrim(target, '/') AS t, lower(rtrim(target, '/')) AS lt FROM r),
+        m AS (
+          SELECT t.file_sha, t.target,
+                 bool_or(sib.entry_name = t.t) AS exact,
+                 bool_or(lower(sib.entry_name) = t.lt) AS ci,
+                 bool_or(ends_with(lower(sib.entry_name), '/' || t.lt)
+                         OR (position('/' IN t.t) = 0
+                             AND lower(regexp_extract(sib.entry_name, '[^/]+$')) = t.lt)) AS tail
+          FROM t LEFT JOIN sib ON sib.repo = t.repo AND sib.path = t.path
+          GROUP BY ALL
+        )
+        SELECT t.* EXCLUDE (t, lt),
+          CASE WHEN t.t = 'SKILL.md' OR coalesce(m.exact, false) THEN 'exact'
+               WHEN m.ci THEN 'case'
+               WHEN m.tail THEN 'tail'
+               ELSE 'missing' END AS status
+        FROM t JOIN m USING (file_sha, target)
+    """)
+    con.execute(f"COPY resolved TO '{data.DERIVED / 'refs_resolved.parquet'}' (FORMAT parquet, COMPRESSION zstd)")
+
+    # Occurrence weights: how many copies of each distinct content exist.
+    con.execute("""
+        CREATE TEMP TABLE occ AS
+        SELECT file_sha, count(*) AS copies, count(DISTINCT repo_full_name) AS repos,
+               count(DISTINCT split_part(repo_full_name, '/', 1)) AS owners
+        FROM artifacts GROUP BY file_sha
+    """)
+    con.execute("""
+        CREATE TEMP TABLE per_skill AS
+        SELECT s.file_sha, s.location_class, s.sibling_count,
+               count(r.target) AS n_refs,
+               count(r.target) FILTER (WHERE r.status = 'missing') AS n_missing,
+               count(r.target) FILTER (WHERE r.status = 'case') AS n_case,
+               o.copies, o.repos, o.owners
+        FROM scope s LEFT JOIN resolved r USING (file_sha) JOIN occ o USING (file_sha)
+        GROUP BY ALL
+    """)
+    res = {}
+    q = lambda sql: con.execute(sql).fetchall()  # noqa: E731
+    res["skills_in_scope"] = q("SELECT count(*) FROM scope")[0][0]
+    res["skills_with_refs"] = q("SELECT count(*) FROM per_skill WHERE n_refs > 0")[0][0]
+    res["skills_with_missing"] = q("SELECT count(*) FROM per_skill WHERE n_missing > 0")[0][0]
+    res["refs_total"] = q("SELECT count(*) FROM resolved")[0][0]
+    res["refs_missing"] = q("SELECT count(*) FROM resolved WHERE status = 'missing'")[0][0]
+    res["refs_case_only"] = q("SELECT count(*) FROM resolved WHERE status = 'case'")[0][0]
+    res["skills_with_case_only"] = q("SELECT count(*) FROM per_skill WHERE n_case > 0 AND n_missing = 0")[0][0]
+    res["skills_with_refs_empty_folder"] = q("SELECT count(*) FROM per_skill WHERE n_refs > 0 AND sibling_count = 0")[0][0]
+    res["skills_with_missing_empty_folder"] = q("SELECT count(*) FROM per_skill WHERE n_missing > 0 AND sibling_count = 0")[0][0]
+    res["copies_of_skills_with_missing"] = q("SELECT sum(copies) FROM per_skill WHERE n_missing > 0")[0][0]
+    res["copies_of_skills_with_refs"] = q("SELECT sum(copies) FROM per_skill WHERE n_refs > 0")[0][0]
+    res["repos_with_missing_copy"] = q("""
+        SELECT count(DISTINCT a.repo_full_name) FROM artifacts a
+        JOIN per_skill p USING (file_sha) WHERE p.n_missing > 0""")[0][0]
+
+    con.execute(f"""COPY (
+        SELECT kind, status, count(*) AS refs, count(DISTINCT file_sha) AS skills
+        FROM resolved GROUP BY ALL ORDER BY kind, status
+    ) TO '{data.TABLES / 'rq2_by_kind_status.csv'}' (HEADER)""")
+    con.execute(f"""COPY (
+        SELECT location_class, count(*) AS skills,
+               count(*) FILTER (WHERE n_refs > 0) AS with_refs,
+               count(*) FILTER (WHERE n_missing > 0) AS with_missing,
+               round(100.0 * count(*) FILTER (WHERE n_missing > 0) / nullif(count(*) FILTER (WHERE n_refs > 0), 0), 1) AS pct_missing_of_with_refs
+        FROM per_skill GROUP BY 1 ORDER BY 1
+    ) TO '{data.TABLES / 'rq2_by_location.csv'}' (HEADER)""")
+    con.execute(f"""COPY (
+        SELECT CASE WHEN position('/' IN target) > 0 THEN split_part(target, '/', 1) || '/' ELSE '(same folder)' END AS first_dir,
+               count(*) AS refs, count(*) FILTER (WHERE status = 'missing') AS missing,
+               round(100.0 * count(*) FILTER (WHERE status = 'missing') / count(*), 1) AS pct_missing
+        FROM resolved GROUP BY 1 ORDER BY refs DESC LIMIT 15
+    ) TO '{data.TABLES / 'rq2_by_first_dir.csv'}' (HEADER)""")
+    con.execute(f"""COPY (
+        SELECT target, count(DISTINCT file_sha) AS skills
+        FROM resolved WHERE status = 'missing' GROUP BY 1 ORDER BY 2 DESC LIMIT 25
+    ) TO '{data.TABLES / 'rq2_top_missing_targets.csv'}' (HEADER)""")
+    # Missing references by how much of the folder is there.
+    con.execute(f"""COPY (
+        SELECT CASE WHEN sibling_count = 0 THEN '0 files' WHEN sibling_count <= 3 THEN '1-3 files'
+                    WHEN sibling_count <= 10 THEN '4-10 files' ELSE '>10 files' END AS folder,
+               count(*) FILTER (WHERE n_refs > 0) AS with_refs,
+               count(*) FILTER (WHERE n_missing > 0) AS with_missing,
+               round(100.0 * count(*) FILTER (WHERE n_missing > 0) / nullif(count(*) FILTER (WHERE n_refs > 0), 0), 1) AS pct
+        FROM per_skill GROUP BY 1 ORDER BY 1
+    ) TO '{data.TABLES / 'rq2_by_folder_size.csv'}' (HEADER)""")
+
+    # Validation samples: one missing reference per skill, two disjoint draws.
+    con.execute("""
+        CREATE TEMP TABLE one_per_skill AS
+        SELECT * FROM (
+          SELECT *, row_number() OVER (PARTITION BY file_sha ORDER BY md5(target)) AS k
+          FROM resolved WHERE status = 'missing') WHERE k = 1
+    """)
+    # Deterministic draws: order by an MD5 of the content hash and a salt.
+    for name, n in (("dev", 60), ("test", 150)):
+        con.execute(f"""
+            CREATE TEMP TABLE sample_{name} AS
+            SELECT o.repo, o.path, o.line, o.kind, o.target, o.context, o.file_sha,
+                   (SELECT string_agg(entry_name, ' ' ORDER BY entry_name) FROM sib
+                     WHERE sib.repo = o.repo AND sib.path = o.path AND sib.entry_type = 'file') AS folder_files
+            FROM one_per_skill o
+            {"WHERE o.file_sha NOT IN (SELECT file_sha FROM sample_dev)" if name == "test" else ""}
+            ORDER BY md5(o.file_sha || '{name}-2026') LIMIT {n}
+        """)
+        con.execute(f"COPY sample_{name} TO '{data.VALIDATION / f'rq2_sample_{name}.tsv'}' (HEADER, DELIMITER '\t')")
+
+    (data.RESULTS / "rq2.json").write_text(json.dumps(res, indent=2) + "\n")
+    print(json.dumps(res, indent=2))
+    for row in con.execute("SELECT * FROM read_csv_auto(?)", [str(data.TABLES / 'rq2_by_kind_status.csv')]).fetchall():
+        print(row)
+
+
+if __name__ == "__main__":
+    main()

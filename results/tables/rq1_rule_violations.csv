@@ -1,0 +1,11 @@
+problem,distinct_contents,pct
+frontmatter-invalid,211788,11.28
+name-dir-mismatch,202515,10.78
+name-charset,90305,4.81
+name-missing,27233,1.45
+description-xml-tag,19898,1.06
+description-missing,11926,0.64
+description-too-long,8909,0.47
+name-reserved-word,6729,0.36
+name-too-long,4226,0.23
+name-xml-tag,88,0.0
