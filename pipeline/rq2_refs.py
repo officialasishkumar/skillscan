@@ -192,6 +192,20 @@ def main() -> None:
         """)
         con.execute(f"COPY sample_{name} TO '{data.VALIDATION / f'rq2_sample_{name}.tsv'}' (HEADER, DELIMITER '\t')")
 
+    # Extra sample of Markdown-link findings only (tier 1), disjoint from both samples above.
+    con.execute(f"""
+        COPY (
+          SELECT o.repo, o.path, o.line, o.kind, o.target, o.context, o.file_sha,
+                 (SELECT string_agg(entry_name, ' ' ORDER BY entry_name) FROM sib
+                   WHERE sib.repo = o.repo AND sib.path = o.path AND sib.entry_type = 'file') AS folder_files
+          FROM (SELECT * FROM (
+                  SELECT *, row_number() OVER (PARTITION BY file_sha ORDER BY md5(target)) AS k
+                  FROM resolved WHERE status = 'missing' AND counted AND kind = 'link') WHERE k = 1) o
+          WHERE o.file_sha NOT IN (SELECT file_sha FROM sample_dev)
+            AND o.file_sha NOT IN (SELECT file_sha FROM sample_test)
+          ORDER BY md5(o.file_sha || 'links-2026') LIMIT 60
+        ) TO '{data.VALIDATION / 'rq2_sample_links.tsv'}' (HEADER, DELIMITER '\t')""")
+
     (data.RESULTS / "rq2.json").write_text(json.dumps(res, indent=2) + "\n")
     print(json.dumps(res, indent=2))
     for row in con.execute("SELECT * FROM read_csv_auto(?)", [str(data.TABLES / 'rq2_by_kind_status.csv')]).fetchall():

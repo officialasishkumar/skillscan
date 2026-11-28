@@ -185,15 +185,30 @@ def main() -> None:
             WHERE r.status = 'missing'
         """)
         # Same reference, resolved, in another variant of the same family.
+        # Hand validation showed that near-duplicate pairs within one owner are often
+        # different skills generated from one skeleton, while pairs across owners are
+        # copies of one skill; so a variant counts only if another owner holds it.
+        con.execute("""
+            CREATE TEMP TABLE rep_owner AS
+            SELECT file_sha, split_part(repo_full_name, '/', 1) AS owner FROM artifacts WHERE dedup_primary = 1
+        """)
         con.execute("""
             CREATE TEMP TABLE present_elsewhere AS
             SELECT DISTINCT m.file_sha, m.target
             FROM miss m JOIN fam f2 ON f2.family = m.family AND f2.file_sha <> m.file_sha
+            JOIN rep_owner o1 ON o1.file_sha = m.file_sha
+            JOIN rep_owner o2 ON o2.file_sha = f2.file_sha AND o2.owner <> o1.owner
             JOIN rr r2 ON r2.file_sha = f2.file_sha AND r2.target = m.target AND r2.status <> 'missing'
         """)
         res["missing_refs_distinct"] = q("SELECT count(*) FROM miss")[0][0]
         res["missing_refs_in_multi_variant_family"] = q("""
             SELECT count(*) FROM miss m JOIN near n USING (family) WHERE n.variants > 1""")[0][0]
+        res["skills_missing_in_multi_owner_family"] = q("""
+            SELECT count(DISTINCT m.file_sha) FROM miss m JOIN near n USING (family) WHERE n.owners > 1""")[0][0]
+        res["skills_missing_link_present_in_other_variant"] = q("""
+            SELECT count(DISTINCT p.file_sha) FROM present_elsewhere p
+            JOIN rr r ON r.file_sha = p.file_sha AND r.target = p.target WHERE r.kind = 'link'""")[0][0]
+        res["skills_missing_link"] = q("SELECT count(DISTINCT file_sha) FROM rr WHERE status = 'missing' AND kind = 'link'")[0][0]
         res["missing_refs_present_in_other_variant"] = q("SELECT count(*) FROM present_elsewhere")[0][0]
         res["skills_missing_present_in_other_variant"] = q("SELECT count(DISTINCT file_sha) FROM present_elsewhere")[0][0]
         res["skills_with_missing"] = q("SELECT count(DISTINCT file_sha) FROM miss")[0][0]

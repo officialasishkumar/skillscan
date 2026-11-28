@@ -40,6 +40,19 @@
       "FP-fixture": 1
     }
   },
+  "rq3_pairs": {
+    "n": 60,
+    "true_positive": 43,
+    "precision": 0.717,
+    "ci95": [
+      0.592,
+      0.815
+    ],
+    "labels": {
+      "same-skill": 43,
+      "template": 17
+    }
+  },
   "rq1_yaml": {
     "n": 40,
     "true_positive": 40,
@@ -54,5 +67,100 @@
       "list-or-flow-syntax": 4,
       "markdown-inside-frontmatter": 2
     }
+  },
+  "rq2_test_link": {
+    "n": 25,
+    "true_positive": 24,
+    "precision": 0.96,
+    "ci95": [
+      0.805,
+      0.993
+    ],
+    "labels": {
+      "TP-absent": 17,
+      "TP-elsewhere": 7,
+      "FP-fixture": 1
+    }
+  },
+  "rq2_test_path": {
+    "n": 125,
+    "true_positive": 61,
+    "precision": 0.488,
+    "ci95": [
+      0.402,
+      0.575
+    ],
+    "labels": {
+      "TP-absent": 51,
+      "FP-project": 25,
+      "FP-ambiguous": 20,
+      "TP-elsewhere": 10,
+      "FP-example": 6,
+      "FP-other-skill": 6,
+      "FP-extraction": 3,
+      "FP-output": 3,
+      "FP-symlink": 1
+    }
+  },
+  "rq3_pairs_cross_owner": {
+    "n": 41,
+    "true_positive": 40,
+    "precision": 0.976,
+    "ci95": [
+      0.874,
+      0.996
+    ],
+    "labels": {
+      "same-skill": 40,
+      "template": 1
+    }
+  },
+  "rq3_pairs_same_owner": {
+    "n": 19,
+    "true_positive": 3,
+    "precision": 0.158,
+    "ci95": [
+      0.055,
+      0.376
+    ],
+    "labels": {
+      "template": 16,
+      "same-skill": 3
+    }
+  },
+  "rq2_links_extra": {
+    "n": 60,
+    "true_positive": 46,
+    "precision": 0.767,
+    "ci95": [
+      0.646,
+      0.856
+    ],
+    "labels": {
+      "TP-absent": 38,
+      "TP-elsewhere": 8,
+      "FP-project": 5,
+      "FP-example": 3,
+      "FP-output": 2,
+      "FP-other-skill": 2,
+      "FP-fixture": 1,
+      "FP-ambiguous": 1
+    }
+  },
+  "rq2_link_pooled": {
+    "n": 85,
+    "true_positive": 70,
+    "precision": 0.824,
+    "ci95": [
+      0.729,
+      0.89
+    ]
+  },
+  "rq2_estimate_skills_truly_missing": {
+    "point": 33497,
+    "low": 28270,
+    "high": 38379,
+    "share_of_skills_with_refs": 0.105,
+    "note": "skills with a missing link target x pooled link precision + skills with only missing path mentions x path precision"
   }
 }
