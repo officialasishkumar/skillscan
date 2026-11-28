@@ -1,0 +1,15 @@
+.venv/
+data/raw/
+data/derived/
+__pycache__/
+*.pyc
+.pytest_cache/
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.fls
+paper/*.fdb_latexmk
+replication/build/
+.DS_Store
