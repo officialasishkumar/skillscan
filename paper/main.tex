@@ -1,0 +1,136 @@
+\documentclass[10pt,conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../results/figures/}}
+
+% Anonymised replication package for review (see README: create the
+% anonymous mirror before submitting and paste its URL here).
+\newcommand{\repl}{\url{https://anonymous.4open.science/r/skillscan}}
+\newcommand{\rqref}[1]{\textbf{RQ#1}}
+
+\begin{document}
+
+\title{Left Behind: Missing Bundled Files, Context Cost,\\and Copying in 1.9 Million Agent Skills}
+
+\author{\IEEEauthorblockN{Anonymous Author(s)}}
+
+\maketitle
+
+\begin{abstract}
+An agent skill is a folder with a \texttt{SKILL.md} file whose name and description an agent keeps in context at all times and whose body and bundled scripts it loads on demand. Skills spread by copying, without a package manager. Using the GitSkills dataset (3.8M \texttt{SKILL.md} occurrences, 1.88M distinct contents), we ask three questions. \emph{Context cost:} the median skill costs 50 tokens of always-loaded metadata and 1,256 tokens of body; 8.0\% exceed the specification's body guidance, and in the 2.0\% of repositories whose project skills overflow Claude Code's default listing budget sit 24\% of all project skills. \emph{Missing files:} of 318,829 skills that point at bundled files, 18.6\% mention at least one file that is not in the skill folder; hand validation of 270 findings puts precision at 82\% for Markdown links and 49\% for path mentions, giving an estimated 28k--38k skills (9--12\%) with a truly missing file. Half of the flagged skills ship \texttt{SKILL.md} alone. \emph{Copying:} 50.5\% of occurrences are byte-identical copies; MinHash groups the distinct contents into 1.45M families, 22,747 of which reach ten or more repositories. For 22\% of skills with a missing link target, a copy held by another owner still carries the file: the file was left behind when the skill was copied. We release the pipeline and all labelled samples.
+\end{abstract}
+
+\section{Introduction}
+Agent skills package instructions for coding agents as a folder: a \texttt{SKILL.md} with YAML front matter (\texttt{name}, \texttt{description}) and a Markdown body, plus optional \texttt{scripts/}, \texttt{references/} and \texttt{assets/}~\cite{agentskillsspec}. Agents use \emph{progressive disclosure}: the metadata of every installed skill is loaded at start-up, the body when the skill is triggered, and bundled files only when the body points at them~\cite{anthropicskills}. Two properties make this format interesting to mine. First, the body is a program for the agent whose ``imports'' are file paths that nothing checks: if \texttt{SKILL.md} says ``run \texttt{scripts/recalc.py}'' and the script is not there, the agent fails or improvises. Second, there is no registry; skills spread by copying folders, or just the \texttt{SKILL.md}, between repositories~\cite{gitskills2027,gao2026registry}.
+
+Prior work catalogued the anatomy and ``smells'' of \texttt{SKILL.md} files~\cite{hong2026smells}, reuse between a registry and GitHub~\cite{gao2026registry}, and how skills change over time~\cite{huang2026evolve}; studies of \texttt{AGENTS.md}-style context files looked at their content and adoption~\cite{chatlatanagulchai2025readmes,mohsenimofidi2025context,galster2026harness}. Broken references are a known form of decay in code (dead links in comments~\cite{hata2019links}) and copying is pervasive on GitHub~\cite{lopes2017dejavu}, with clones that evolve apart~\cite{kim2005genealogy}. None of the skill studies checks whether the files a skill points at exist, what the always-loaded part costs when many skills are installed together, or what copying does to the folder. We ask:
+
+\begin{itemize}
+\item \rqref{1} \emph{Context cost.} How large are skill metadata and bodies relative to the specification, and how often do the skills installed in one project exceed an agent's listing budget?
+\item \rqref{2} \emph{Missing bundled files.} How often does a \texttt{SKILL.md} point at a file that is not in its folder, and how precise is a conservative detector?
+\item \rqref{3} \emph{Copying.} How far do identical and near-identical skills spread, and does copying leave bundled files behind?
+\end{itemize}
+
+\noindent\textbf{Contributions:} measurements on the full GitSkills population; a conservative missing-file detector with dev/test hand validation (270 labelled findings, read-only checks against the current GitHub trees); a near-duplicate family map; and a replication package with every labelled sample (\repl).
+
+\section{Data and Method}
+\textbf{Data.} We use the GitSkills July~2026 collection~\cite{gitskills2027} through its Parquet mirror (Hugging Face \texttt{mvaccargiu/gitskills}, revision \texttt{ebab174}; same content as Zenodo record 21875637): 3,797,117 \texttt{SKILL.md} occurrences in 282,200 repositories, 1,877,981 distinct contents (Git blob hashes). Text, front matter, the recursive folder listing (7.26M entries) and first/last commit data are stored for one representative per distinct content. All queries run out of core with DuckDB on a 16\,GB laptop.
+
+\textbf{RQ1.} We split and parse the front matter with a strict YAML loader and check the rules of the specification and Anthropic's documentation~\cite{agentskillsspec,anthropicskills}: \texttt{name} 1--64 characters of \texttt{[a-z0-9-]}, no reserved words, equal to the folder name; \texttt{description} 1--1,024 characters; body under 5,000 tokens and file under 500 lines (recommendations); metadata ``about 100 tokens''. Tokens are counted with the \texttt{o200k} tokenizer, an estimate of the model's own count. For skills installed together we take each repository's project skills (\texttt{.claude/skills/*/SKILL.md}, loaded at start-up) and compare their summed metadata with Claude Code's listing budget, 1\% of the context window~\cite{claudecodeskills}: about 2,000 tokens for a 200k window and 10,000 for 1M. Over budget, Claude Code drops descriptions of the least-used skills; we report the best case, dropping the longest first.
+
+\textbf{RQ2.} We extract three kinds of references from the body: (i)~\emph{links}, relative Markdown link targets outside code blocks, which Markdown resolves against the file itself; (ii)~\emph{skill-dir paths} after an explicit variable such as \texttt{\$\{CLAUDE\_SKILL\_DIR\}} or \texttt{\{baseDir\}}; (iii)~\emph{conventional paths} starting with \texttt{scripts/}, \texttt{references/} or \texttt{assets/} and ending in a file name. Like a linter that must not cry wolf, the detector skips placeholders, directory-tree drawings, lines that tell the agent to create or write a file, and targets that leave the folder; it accepts a reference that matches the listing exactly, case-insensitively, or as a path suffix. Scope: exact name \texttt{SKILL.md}, not at the repository root, complete listing (1,581,074 skills). A development sample of 60 findings showed that project skills (\texttt{.claude/skills/}, \texttt{.agents/skills/},~\dots) legitimately point at files of their own project, and that paths in code blocks are often examples. We therefore count conventional paths in project skills only when the skill folder has that directory, and paths in code blocks only when a command on the line runs them. We then labelled a fresh test sample of 150 findings (one per skill) and an extra 60 link findings. For each we read the line and the listing and fetched the repository's current tree from the GitHub API (GET only) to see whether the file exists at the repository root, elsewhere, or was added later (git history). A finding is a true positive if the file is absent from the skill folder and the reference does not resolve from the project root either.
+
+\textbf{RQ3.} Exact families are groups of occurrences with the same blob hash. For near-duplicates we compute MinHash signatures~\cite{broder1997resemblance} (64 permutations over word 5-grams) of each distinct content, find candidates with LSH (16 bands of 4 rows~\cite{leskovec2020mmds}), keep pairs with estimated Jaccard similarity $\geq 0.8$, add contents identical after case and white-space normalisation, and take connected components. We hand-labelled 60 random kept pairs. To link with RQ2, a missing file is \emph{left behind} if a near-duplicate variant held by a \emph{different owner} references the same path and carries it. Precision intervals are 95\% Wilson intervals~\cite{wilson1927}.
+
+\section{Results}
+
+\subsection{RQ1: Context cost}
+Of 1.88M distinct contents, 8.9\% have no front matter and 2.4\% have front matter that a strict YAML loader rejects. In a random sample of 40 rejected files, 29 contain an unquoted ``\texttt{: }'' inside the description (\texttt{Use when: \dots}), the rest broken quoting or list syntax; an agent that parses YAML strictly sees no description for these skills. Counting only files named \texttt{SKILL.md} in a folder, 17.6\% break at least one hard rule (missing or invalid front matter, name or description), and 10.8\% have a \texttt{name} that differs from the folder name.
+
+Among the 1.65M skills with a description, the metadata costs a median of 50 tokens (p90 118, p99 233); 14.8\% exceed the nominal 100 tokens and 0.5\% exceed the 1,024-character limit. Bodies cost a median of 1,256 tokens, 22 times the metadata; 5.5\% exceed 5,000 tokens and 6.1\% exceed 500 lines (8.0\% either). Descriptions are getting longer: among skills with commit history, the median description grew from 169 characters (first committed in February 2026) to 276 (July 2026).
+
+The cost that matters at run time is the sum over installed skills (Fig.~\ref{fig:repos}). 58,412 repositories hold 291,621 project skills; the median repository has 2 and the 99th percentile 42 (maximum 1,373). Their summed metadata is small at the median (128 tokens), but 1,185 repositories (2.0\%) exceed 2,000 tokens. These hold 70,311 skills, 24\% of all project skills: a quarter of the skills developers commit to projects sit in a set too large for the default listing of a 200k-token model. Even dropping the longest entries first, 34,300 descriptions (11.8\%) would not fit; 61 repositories exceed even the 1M-window budget.
+
+\noindent\textbf{Answer RQ1:} single skills are cheap (median 50 metadata tokens) and mostly within limits, but in bulk they are not: 24\% of project skills sit in repositories that overflow the default listing budget, and 2.4\% of skills lose their description to YAML errors.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{rq1_repos}
+\vspace{-6mm}
+\caption{Project skills per repository and their summed metadata tokens; dashed lines: Claude Code's default listing budget (1\% of the context window).}
+\label{fig:repos}
+\vspace{-3mm}
+\end{figure}
+
+\subsection{RQ2: Missing bundled files}
+Of the 1,581,074 skills in scope, 318,829 (20.2\%) reference at least one bundled file, with 1,237,431 references in all. 170,740 references (13.8\%) match nothing in the folder; 59,366 skills (18.6\% of those with references) have at least one. Table~\ref{tab:rq2} gives precision. Markdown links are reliable (82\%, $n{=}85$); path mentions are not (49\%, $n{=}125$), because a path such as \texttt{scripts/build.sh} may name a file of the project the agent works in rather than of the skill, the most common false positive (25 of 65 in the test sample). Weighting each kind by its precision, an estimated 33,500 skills (95\% interval 28,300--38,400), or 10.5\% of skills that reference bundled files, point at a file they do not carry. These skills occur 115,354 times in 26,189 repositories.
+
+\begin{table}[t]
+\centering
+\caption{RQ2 findings and hand-validated precision (one finding per skill; 95\% Wilson intervals).}
+\label{tab:rq2}
+\vspace{-1mm}
+\setlength{\tabcolsep}{3.2pt}
+\footnotesize
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+Kind & refs & missing & skills & TP/$n$ & precision \\
+\midrule
+Markdown link & 566,579 & 57,972 & 13,471 & 70/85 & .82 (.73--.89) \\
+Path mention & 670,852 & 112,768 & 45,895$^a$ & 61/125 & .49 (.40--.58) \\
+\midrule
+\multicolumn{4}{@{}l}{Test sample, both kinds} & 85/150 & .57 (.49--.64) \\
+\multicolumn{4}{@{}l}{Development sample, before the rules} & 22/60 & .37 (.26--.49) \\
+\bottomrule
+\end{tabular}\\[1mm]
+\footnotesize $^a$skills whose only missing references are path mentions.
+\vspace{-3mm}
+\end{table}
+
+What do the true positives look like? Of 131 true positives across the test and link samples, 106 name a file found nowhere in the repository (13 of these repositories have since been deleted and were judged from the listing) and 25 a file that exists elsewhere: at the plugin root instead of the skill folder, in a sibling skill, under a renamed folder (\texttt{reference/} for \texttt{references/}), or in the original of a translated copy. Four files were added to the folder after the July collection, so maintainers do fix them. The folder is often empty: 51.7\% of flagged skills ship \texttt{SKILL.md} alone, against 0.1\% of skills whose references all resolve. Missing rates are highest for \texttt{scripts/} (27.6\% of references) and \texttt{assets/} (23.7\%), the files an agent is told to run or copy. Frequent missing targets include numbered reference files of a generated collection (\texttt{references/2-what-this-skill-does.md}, 573 skills); the largest false-positive cluster is copies of a skill-authoring guide whose text names hypothetical files (\texttt{scripts/rotate\_pdf.py}, 971 skills).
+
+\noindent\textbf{Answer RQ2:} about one in ten skills that reference bundled files (an estimated 28k--38k) points at a file it does not carry; relative Markdown links are a precise signal (82\%), bare path mentions are not (49\%).
+
+\subsection{RQ3: Copying}
+50.5\% of all occurrences are byte-identical copies of another, reproducing the dataset paper's figure~\cite{gitskills2027}; 230,355 exact families span two or more owners and hold 48.5\% of occurrences, and the most-copied 1\% of contents account for 25.9\% of occurrences. Near-duplicate detection adds 690,070 verified pairs and merges the 1.88M distinct contents into 1,446,894 families; 30.1\% of distinct contents are variants in a multi-variant family. Spread is heavy-tailed (Fig.~\ref{fig:fam}): 22,747 families reach ten or more repositories and hold 37.6\% of occurrences; 2,331 reach a hundred. The widest are general-purpose skills from a few public collections: \texttt{frontend-design} (719 variants, 2,882 repositories, 2,663 owners), a React best-practices skill (2,314 repositories), and the document skills \texttt{pdf}, \texttt{xlsx} and \texttt{skill-creator} (1,700--1,900 each).
+
+Hand validation of 60 near-duplicate pairs separates two mechanisms. Pairs across owners are edited copies of one skill (40 of 41, 98\%): renamed, re-pathed (\texttt{AGENTS.md} for \texttt{CLAUDE.md}), translated, or adapted to a project. Pairs within one owner are mostly different skills generated from one skeleton (16 of 19), e.g.\ hundreds of ``\emph{domain} troubleshooting'' skills differing in a few words. Spread across owners is therefore copying, and we restrict the next analysis to it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{rq3_families}
+\vspace{-6mm}
+\caption{Share of families held by at least $x$ repositories (log--log).}
+\label{fig:fam}
+\vspace{-3mm}
+\end{figure}
+
+\textbf{Left behind.} 35.3\% of skills flagged in RQ2 belong to a family that spans several owners. For 2,927 of the 13,471 skills with a missing link target (21.7\%), a variant held by another owner references the same path \emph{and} carries the file; across all kinds the figure is 7,457 of 59,366 (12.6\%). The file existed upstream and was lost on the way: the \texttt{SKILL.md} was copied, the folder was not. Flagged skills are not copied more than others (1.9 vs.\ 2.2 occurrences on average), so breakage enters at the copy rather than spreading from broken originals.
+
+\noindent\textbf{Answer RQ3:} half of all skill files are verbatim copies and a third of occurrences belong to families in ten or more repositories; copying across owners often takes the \texttt{SKILL.md} without its folder.
+
+\section{Implications}
+\emph{For tool builders:} a skill installer or agent should check, at install time, that every relative link in \texttt{SKILL.md} resolves inside the folder; 82\% of such warnings would be real, enough to warn by default. Copying tools should copy folders, not files; \texttt{\$\{CLAUDE\_SKILL\_DIR\}}-style variables make the intended base explicit and are the most checkable form. Listing budgets need visible warnings: a quarter of project skills live in repositories that overflow the default listing. \emph{For authors:} quote descriptions in YAML, keep them short and front-load the trigger, and link bundled files with relative Markdown links. \emph{For researchers:} skills are copied far more often than written; studies of quality should weight by family, not by file, and should treat path mentions as ambiguous between skill and project.
+
+\section{Threats to Validity}
+\emph{Construct:} ``missing'' means absent from the folder listing at collection time; a reference may resolve against a project root, a plugin root, or a file the user is expected to supply. We counted those as false positives, so precision is conservative for the agent's view. Hand labels were assigned by one author; the labelled samples with notes are public. Each sampled finding is one reference per skill, so skill-level precision is a lower bound. GitHub trees were read in November 2026, four months after collection; repositories that had disappeared (27 of 270) were judged from the line and the listing alone. Symbolic links appear as files in the listing (one false positive). \emph{Internal:} rules were fixed on the development sample and evaluated on a disjoint test sample; MinHash similarity is an estimate (64 permutations), and single-linkage components can chain distinct skills, which the within-owner analysis shows. \emph{External:} GitSkills covers default branches of public repositories indexed by code search and enriches one representative per content; copies' own folders are not listed, so RQ2 counts are per distinct content. Token counts approximate the model's tokenizer, and listing budgets are those of one agent at one date.
+
+\section{Ethics}
+We analysed public repository content as released by the dataset authors, with commit authors pseudonymised. We do not use or publish personal data, do not name repositories with defects in the paper, and report results in aggregate. The labelled samples list repository paths that are already public in the dataset. GitHub checks were read-only API requests well within rate limits; we did not contact maintainers, open issues, or modify any repository.
+
+\section{Conclusion}
+Skills are cheap to load one at a time and expensive in bulk, and they are copied far more than written. About one in ten skills that reference bundled files points at a file that is not there, often because the file was left behind when the skill was copied. A check that every relative link resolves inside the folder would catch most of these with few false alarms.
+
+\section*{Data Availability}
+Code (MIT), derived tables and all labelled samples (CC BY 4.0) are in the replication package: \repl. One command per research question regenerates every number from the public GitSkills release.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
