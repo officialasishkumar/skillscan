@@ -62,7 +62,7 @@ def main() -> None:
                  WHEN m.tail THEN 'tail'
                  ELSE 'missing' END AS status,
             coalesce(m.dir_present, false) AS dir_present,
-            regexp_matches(t.path, '(^|/)\.[^/]+/skills/') AS project_local
+            regexp_matches(t.path, '(^|/)\\.[^/]+/skills/') AS project_local
           FROM t JOIN m USING (file_sha, target)
         )
         SELECT *,
@@ -117,6 +117,24 @@ def main() -> None:
     res["skills_with_missing_empty_folder"] = q("SELECT count(*) FROM per_skill WHERE n_missing > 0 AND sibling_count = 0")[0][0]
     res["copies_of_skills_with_missing"] = q("SELECT sum(copies) FROM per_skill WHERE n_missing > 0")[0][0]
     res["copies_of_skills_with_refs"] = q("SELECT sum(copies) FROM per_skill WHERE n_refs > 0")[0][0]
+    # Tiers by detector kind: Markdown links (tier 1) and path mentions (tier 2).
+    con.execute("""
+        CREATE TEMP TABLE tiers AS
+        SELECT file_sha,
+               bool_or(kind = 'link') AS has_link,
+               bool_or(kind = 'link' AND status = 'missing') AS link_missing,
+               bool_or(kind <> 'link' AND status = 'missing') AS path_missing
+        FROM resolved WHERE counted GROUP BY 1
+    """)
+    res["skills_with_link_refs"] = q("SELECT count(*) FROM tiers WHERE has_link")[0][0]
+    res["skills_with_missing_link"] = q("SELECT count(*) FROM tiers WHERE link_missing")[0][0]
+    res["skills_with_missing_path_only"] = q("SELECT count(*) FROM tiers WHERE path_missing AND NOT link_missing")[0][0]
+    res["refs_link_total"] = q("SELECT count(*) FROM resolved WHERE counted AND kind = 'link'")[0][0]
+    res["refs_link_missing"] = q("SELECT count(*) FROM resolved WHERE counted AND kind = 'link' AND status = 'missing'")[0][0]
+    res["copies_of_skills_with_missing_link"] = q("""
+        SELECT sum(o.copies) FROM tiers t JOIN occ o USING (file_sha) WHERE t.link_missing""")[0][0]
+    res["skills_with_missing_link_empty_folder"] = q("""
+        SELECT count(*) FROM tiers t JOIN scope s USING (file_sha) WHERE t.link_missing AND s.sibling_count = 0""")[0][0]
     res["repos_with_missing_copy"] = q("""
         SELECT count(DISTINCT a.repo_full_name) FROM artifacts a
         JOIN per_skill p USING (file_sha) WHERE p.n_missing > 0""")[0][0]

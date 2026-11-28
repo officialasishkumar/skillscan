@@ -112,7 +112,7 @@ def main() -> None:
     reader = con.execute("""
         SELECT c.a, c.b, x.sig AS sa, y.sig AS sb
         FROM cand c JOIN ids x ON x.id = c.a JOIN ids y ON y.id = c.b
-    """).fetch_record_batch(200_000)
+    """).to_arrow_reader(200_000)
     for batch in reader:
         a = batch.column("a").to_numpy()
         b = batch.column("b").to_numpy()
@@ -178,7 +178,7 @@ def main() -> None:
     # --- link to RQ2: are missing files left behind by copying? -------------------
     rr = data.DERIVED / "refs_resolved.parquet"
     if rr.exists():
-        con.execute(f"CREATE TEMP TABLE rr AS SELECT * FROM read_parquet('{rr}')")
+        con.execute(f"CREATE TEMP TABLE rr AS SELECT * FROM read_parquet('{rr}') WHERE counted")
         con.execute("""
             CREATE TEMP TABLE miss AS
             SELECT DISTINCT r.file_sha, r.target, f.family FROM rr r JOIN fam f USING (file_sha)

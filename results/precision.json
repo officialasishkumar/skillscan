@@ -1,0 +1,58 @@
+{
+  "rq2_dev": {
+    "n": 60,
+    "true_positive": 22,
+    "precision": 0.367,
+    "ci95": [
+      0.256,
+      0.493
+    ],
+    "labels": {
+      "FP-project": 20,
+      "TP-absent": 16,
+      "FP-example": 5,
+      "FP-ambiguous": 5,
+      "TP-elsewhere": 5,
+      "FP-extraction": 3,
+      "FP-other-skill": 3,
+      "FP-output": 2,
+      "TP-moved": 1
+    }
+  },
+  "rq2_test": {
+    "n": 150,
+    "true_positive": 85,
+    "precision": 0.567,
+    "ci95": [
+      0.487,
+      0.643
+    ],
+    "labels": {
+      "TP-absent": 68,
+      "FP-project": 25,
+      "FP-ambiguous": 20,
+      "TP-elsewhere": 17,
+      "FP-example": 6,
+      "FP-other-skill": 6,
+      "FP-extraction": 3,
+      "FP-output": 3,
+      "FP-symlink": 1,
+      "FP-fixture": 1
+    }
+  },
+  "rq1_yaml": {
+    "n": 40,
+    "true_positive": 40,
+    "precision": 1.0,
+    "ci95": [
+      0.912,
+      1.0
+    ],
+    "labels": {
+      "colon-in-unquoted-value": 29,
+      "broken-quoting-or-block-indicator": 5,
+      "list-or-flow-syntax": 4,
+      "markdown-inside-frontmatter": 2
+    }
+  }
+}
